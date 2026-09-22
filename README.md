@@ -1,84 +1,129 @@
-# TPRS: Target-Protected Residual Suppression
+<div align="center">
 
-TPRS reduces unwanted responses between nearby targets in GPR images while protecting estimated target regions.
+# TPRS
+### Target-Protected Residual Suppression
 
-It uses a signed B-scan to estimate where target responses may be present. It then applies soft weights to the corresponding **migrated Hilbert envelope**, before C-scan generation. It does not require the target locations or a detector as inputs.
+**Keep the targets. Suppress the residual. See the structure.**
 
-## Run the example
+<code>Python 3.10+</code> · <code>NumPy + SciPy</code> · <code>Runnable example included</code>
 
-Use Python 3.10 or newer. From this folder, run:
+[See the results](#see-the-difference) · [Quick start](#quick-start) · [Your own data](#use-your-own-data) · [Method details](docs/appendix.md)
+
+</div>
+
+TPRS makes nearby targets easier to distinguish in ground-penetrating radar (GPR) images. It suppresses inter-target residual responses while protecting regions supported by the measured waveforms.
+
+The method estimates approximate target support from **signed B-scans**, then applies soft weights to the **migrated Hilbert envelope** before C-scan generation. Target support is estimated directly from the radar data and an independent single-target reference library.
+
+## See the difference
+
+<p align="center">
+  <img src="assets/bscan_envelope_before_after.png" alt="Migrated B-scan envelopes before and after TPRS, on the same amplitude scale." width="100%">
+</p>
+
+**A change you can reproduce.** Dense parallel targets at 100 mm depth, with 70 mm spacing. The two panels use the same linear amplitude scale. Run the bundled example to generate these before-and-after arrays.
+
+### From B-scans to C-scans
+
+<p align="center">
+  <img src="assets/cscan_target_and_residual.png" alt="Before-and-after C-scans at the 100 mm target layer and a 116 mm residual slice." width="90%">
+</p>
+
+**Clearer target patterns, weaker inter-target ridges.** This simulated layout has 60 mm target spacing. The upper row shows the target layer; the lower row shows a deeper residual slice. All four panels share the same color scale and imaging settings.
+
+### Evaluated across simulated layouts
+
+<p align="center">
+  <img src="assets/benchmark_residual_retention.png" alt="Residual retention across 15 simulated layouts, comparing CF1D, CF2D, SVD and TPRS." width="90%">
+</p>
+
+**95.66% mean target retention · 62.53% mean residual retention.** CF and SVD baselines are evaluated in the same imaging pipeline, with their strengths matched to TPRS target retention in each layout. Bars show layout means; dots show individual results. Evaluation definitions are in the [appendix](docs/appendix.md).
+
+## How it works
+
+```text
+Signed B-scan + single-target references
+                    │
+          Adapt the reference waveforms
+                    │
+          Estimate support, shallow → deep
+                    │
+          Build soft protection windows
+                    │
+Migrated envelope ──┴──→ Weighted envelope ──→ C-scans / voxels / point clouds
+```
+
+1. **Adapt.** Match the reference waveforms to the acquisition's spectral characteristics and accommodate phase differences.
+2. **Locate support.** Search from shallow to deep, accounting for fitted shallower responses when evaluating deeper candidates.
+3. **Protect and attenuate.** Place tapered windows around accepted support and apply bounded weights to the original migrated envelope.
+
+The resulting continuous-amplitude representation supports visual interpretation and downstream target detection, voxel analysis, and point-cloud reconstruction.
+
+## Quick start
+
+Use **Python 3.10 or newer**. From this folder, run:
 
 ```sh
 python -m pip install numpy scipy
 python examples/run_example.py
 ```
 
-The example includes one synthetic B-scan, its migrated envelope, and a small independent single-target reference library. No other project or data download is needed.
+Everything needed for the example is included: one synthetic signed B-scan, its migrated envelope, and six independent single-target reference responses.
 
-The script writes `examples/output.npz` containing:
-
-- `before` and `after`: envelope amplitudes before and after TPRS;
-- `protection`: the estimated protection field, from 0 to 1;
-- `weight`: the multiplier applied to each envelope sample;
-- `lateral_m` and `depth_m`: coordinates in metres.
-
-It also prints the accepted layer depths and number of protection centres. These are approximate supports, not final object detections.
-
-To inspect the arrays:
+The script prints the accepted layer depths and number of protection centres, then saves **`examples/output.npz`**. For the included scan, the accepted depth is **0.100 m**, with **six protection centres**.
 
 ```python
 import numpy as np
-result = np.load("examples/output.npz")
-print(result["before"].shape, result["after"].shape)
+
+with np.load("examples/output.npz") as result:
+    before = result["before"]
+    after = result["after"]
+    print(before.shape, after.shape)
 ```
 
-## What does each file do?
+<details>
+<summary><b>What is saved in the output?</b></summary>
 
-```text
-TPRS_minimal/
-├── README.md
-├── docs/
-│   └── appendix.md
-├── tprs/
-│   ├── __init__.py
-│   ├── reference.py
-│   ├── support.py
-│   └── core.py
-└── examples/
-    ├── run_example.py
-    ├── scan.npz
-    └── reference_library.npz
-```
+- **`before`, `after`** — envelope amplitudes before and after TPRS.
+- **`protection`** — estimated protection strength, from 0 to 1.
+- **`weight`** — multiplier applied to each envelope sample.
+- **`lateral_m`, `depth_m`** — coordinates in metres.
 
-- **`README.md`**: start here for installation, the example command, and input/output descriptions.
-- **`docs/appendix.md`**: supplementary details omitted from the paper, including template adaptation, fitting, calibration, layer acceptance, protection weights, and evaluation definitions.
-- **`tprs/__init__.py`**: makes the main classes and default settings available through `from tprs import ...`.
-- **`tprs/reference.py`**: loads and interpolates the single-target reference responses and constructs the tapered protection windows and attenuation weights.
-- **`tprs/support.py`**: adapts reference waveforms to the acquisition, fits candidate templates, and checks their predictive and phase consistency.
-- **`tprs/core.py`**: searches supported layers from shallow to deep while accounting for shallower responses. This is the main multi-layer TPRS implementation.
-- **`examples/run_example.py`**: runs the complete TPRS support-estimation and weighting steps on the included scan. Start with this file when adapting the method to your own data.
-- **`examples/scan.npz`**: contains one synthetic signed B-scan, its migrated envelope, lateral and depth coordinates, and the time-sampling interval.
-- **`examples/reference_library.npz`**: contains the six independent single-target responses used to adapt and calibrate the example.
+The protection centres describe approximate target-associated support. Downstream detection algorithms can use the weighted images to estimate individual objects and their geometry.
 
-Running the example creates **`examples/output.npz`**, which stores the before/after envelopes, protection field, weights, and coordinates. This generated file is not part of the initial download.
+</details>
 
 ## Use your own data
 
-Follow `examples/run_example.py`. Provide:
+Start with [examples/run_example.py](examples/run_example.py) and provide:
 
-- a time-zero-corrected signed B-scan with shape `(number of traces, number of time samples)`;
-- an ascending lateral coordinate for each trace, in metres, and the time interval in nanoseconds;
-- its nonnegative migrated Hilbert envelope with shape `(number of traces, number of depth samples)`;
-- the corresponding depth coordinates, in metres.
+- A time-zero-corrected **signed B-scan**, shaped `(traces, time samples)`.
+- Ascending **lateral coordinates** in metres and a **time interval** in nanoseconds.
+- Its nonnegative **migrated Hilbert envelope**, shaped `(traces, depth samples)`.
+- The corresponding **depth coordinates** in metres.
 
-Keep the B-scan and envelope on the same lateral grid. The observation step resamples the signed data and removes the trace mean. It does not perform migration.
+Keep the signed B-scan and envelope on the same lateral grid. Prepare the migrated envelope with your imaging pipeline; TPRS resamples the signed observations, removes the trace mean, estimates support, and applies the weights.
 
-For several scans from one acquisition, build their observations first and call `model.adapt(observations)` once, followed by `model.calibrate()`. Then estimate support for each scan and apply its weights once to the original envelope. The small example uses only one scan for adaptation.
+For several scans from one acquisition, construct their observations first and call `model.adapt(observations)` once, followed by `model.calibrate()`. Then estimate support for each scan and apply its weights once to the original envelope.
 
-The included defaults are the study settings, not universal settings for every antenna or material. For other conditions, use suitable reference responses and check the velocity, depth range and window sizes. Preserve the same amplitude scale before and after weighting.
+The example uses one scan for adaptation. For a new antenna or material, select matching reference responses and set the propagation velocity, search depths, and protection-window widths. Keep the amplitude scale consistent before and after weighting.
 
-## Scope
+## Explore the implementation
 
-This is a small method demo, not the complete GPR2PCD imaging pipeline or a script to reproduce every paper figure. The appendix explains the method and evaluation rules. Full research records remain in the author's project archive.
-
-A distribution license has not yet been selected. No repository URL or license is assumed in this local draft.
+```text
+TPRS/
+├── README.md
+├── assets/                   # Figures, source data and plotting scripts
+├── docs/
+│   └── appendix.md           # Method and evaluation details
+├── tprs/
+│   ├── __init__.py           # Public classes and defaults
+│   ├── reference.py          # Reference library and protection weights
+│   ├── support.py            # Waveform adaptation and template fitting
+│   └── core.py               # Sequential layer search
+└── examples/
+    ├── run_example.py        # Complete support-estimation and weighting example
+    ├── scan.npz              # Signed scan, migrated envelope and coordinates
+    └── reference_library.npz # Six independent reference responses
+```
+The [technical appendix](docs/appendix.md) covers template adaptation, fitting, calibration, deeper-layer acceptance, protection weights, and evaluation definitions.
