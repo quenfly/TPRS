@@ -37,7 +37,7 @@ The method estimates approximate target support from **signed B-scans**, then ap
   <img src="assets/benchmark_residual_retention.png" alt="Residual retention across 15 simulated layouts, comparing CF1D, CF2D, SVD and TPRS." width="90%">
 </p>
 
-**95.66% mean target retention · 62.53% mean residual retention.** CF and SVD baselines are evaluated in the same imaging pipeline, with their strengths matched to TPRS target retention in each layout. Bars show layout means; dots show individual results. Evaluation definitions are in the [appendix](docs/appendix.md).
+**95.66% mean target retention · 62.56% mean residual retention.** CF and SVD baselines are evaluated in the same imaging pipeline, with their strengths matched to TPRS target retention in each layout. Bars show layout means; dots show individual results. Evaluation definitions are in the [appendix](docs/appendix.md).
 
 ## How it works
 
